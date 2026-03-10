@@ -1176,7 +1176,10 @@ fn test_parse_object() {
     test_parse_err::<BTreeMap<String, u32>>(&[
         ("{", "EOF while parsing an object at line 1 column 1"),
         ("{ ", "EOF while parsing an object at line 1 column 2"),
-        ("{1", "key must be a string at line 1 column 2"),
+        (
+            "{1",
+            "invalid type: integer `1`, expected a string at line 1 column 2",
+        ),
         ("{ \"a\"", "EOF while parsing an object at line 1 column 5"),
         ("{\"a\"", "EOF while parsing an object at line 1 column 4"),
         ("{\"a\" ", "EOF while parsing an object at line 1 column 5"),
@@ -1935,7 +1938,8 @@ fn test_integer_key() {
     );
     let j = r#"{"-1":6,"1":2}"#;
     test_encode_ok(&[(&map, j)]);
-    test_parse_ok(vec![(j, map)]);
+    test_parse_ok(vec![(j, map.clone())]);
+    test_parse_unusual_ok(vec![(r#"{-1:6,1:2}"#, map)]);
 
     test_parse_err::<BTreeMap<i32, ()>>(&[
         (
