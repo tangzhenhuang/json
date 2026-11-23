@@ -1999,7 +1999,8 @@ impl<'de, 'a, R: Read<'de> + 'a> de::MapAccess<'de> for MapAccess<'a, R> {
                 Ok(false)
             } else if map.first {
                 map.first = false;
-                if peek == b'"' {
+                // Allow string ("key") or unquoted number (10, -5, etc.) as key
+                if peek == b'"' || matches!(peek, b'0'..=b'9' | b'-') {
                     Ok(true)
                 } else {
                     Err(map.de.peek_error(ErrorCode::KeyMustBeAString))
@@ -2007,7 +2008,7 @@ impl<'de, 'a, R: Read<'de> + 'a> de::MapAccess<'de> for MapAccess<'a, R> {
             } else if peek == b',' {
                 map.de.eat_char();
                 match tri!(map.de.parse_whitespace()) {
-                    Some(b'"') => Ok(true),
+                    Some(b'"' | b'0'..=b'9' | b'-') => Ok(true),
                     Some(b'}') => Err(map.de.peek_error(ErrorCode::TrailingComma)),
                     Some(_) => Err(map.de.peek_error(ErrorCode::KeyMustBeAString)),
                     None => Err(map.de.peek_error(ErrorCode::EofWhileParsingValue)),
@@ -2018,7 +2019,21 @@ impl<'de, 'a, R: Read<'de> + 'a> de::MapAccess<'de> for MapAccess<'a, R> {
         }
 
         if tri!(has_next_key(self)) {
-            Ok(Some(tri!(seed.deserialize(MapKey { de: &mut *self.de }))))
+            // Check if the key is a quoted string or an unquoted number
+            let peek = match tri!(self.de.parse_whitespace()) {
+                Some(b) => b,
+                None => return Err(self.de.peek_error(ErrorCode::EofWhileParsingObject)),
+            };
+
+            let key = if peek == b'"' {
+                // Quoted string key - use MapKey
+                seed.deserialize(MapKey { de: &mut *self.de })
+            } else {
+                // Unquoted number key - deserialize directly
+                seed.deserialize(&mut *self.de)
+            };
+
+            Ok(Some(tri!(key)))
         } else {
             Ok(None)
         }

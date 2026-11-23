@@ -1197,7 +1197,10 @@ fn test_parse_object() {
     test_parse_err::<BTreeMap<String, u32>>(&[
         ("{", "EOF while parsing an object at line 1 column 1"),
         ("{ ", "EOF while parsing an object at line 1 column 2"),
-        ("{1", "key must be a string at line 1 column 2"),
+        (
+            "{1",
+            "invalid type: integer `1`, expected a string at line 1 column 2",
+        ),
         ("{ \"a\"", "EOF while parsing an object at line 1 column 5"),
         ("{\"a\"", "EOF while parsing an object at line 1 column 4"),
         ("{\"a\" ", "EOF while parsing an object at line 1 column 5"),
@@ -1956,7 +1959,8 @@ fn test_integer_key() {
     );
     let j = r#"{"-1":6,"1":2}"#;
     test_encode_ok(&[(&map, j)]);
-    test_parse_ok(vec![(j, map)]);
+    test_parse_ok(vec![(j, map.clone())]);
+    test_parse_unusual_ok(vec![(r#"{-1:6,1:2}"#, map)]);
 
     test_parse_err::<BTreeMap<i32, ()>>(&[
         (
@@ -1981,6 +1985,39 @@ fn test_integer_key() {
         err.to_string(),
         "invalid value: expected key to be a number in quotes",
     );
+}
+
+#[test]
+fn test_unquoted_integer_key_boundaries_and_input_sources() {
+    let json = r#"{-9223372036854775808:"min", "0":"zero", 9223372036854775807:"max"}"#;
+    let expected = treemap!(
+        i64::MIN => "min".to_owned(),
+        0 => "zero".to_owned(),
+        i64::MAX => "max".to_owned(),
+    );
+    assert_eq!(from_str::<BTreeMap<i64, String>>(json).unwrap(), expected);
+    assert_eq!(
+        from_slice::<BTreeMap<i64, String>>(json.as_bytes()).unwrap(),
+        expected
+    );
+    assert_eq!(
+        from_reader::<_, BTreeMap<i64, String>>(json.as_bytes()).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn test_unquoted_numeric_keys_preserve_key_type_checks() {
+    for json in [
+        r#"{true:"v"}"#,
+        r#"{null:"v"}"#,
+        r#"{name:"v"}"#,
+        r#"{1.5:"v"}"#,
+    ] {
+        assert!(from_str::<BTreeMap<i64, String>>(json).is_err());
+    }
+    assert!(from_str::<BTreeMap<String, String>>(r#"{1:"v"}"#).is_err());
+    assert!(from_str::<BTreeMap<i64, String>>(r#"{1:"v",}"#).is_err());
 }
 
 #[test]
